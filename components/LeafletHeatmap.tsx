@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import 'leaflet-heat';
+import 'leaflet.heat';
 import { Map } from 'lucide-react';
 import { AugmentedWorkOrder } from '../types';
 
