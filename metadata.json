@@ -1,0 +1,5 @@
+{
+  "name": "Work Order Analytics Dashboard",
+  "description": "An interactive dashboard for visualizing and analyzing work order data from XLSX files against geographical polygons from GeoJSON files. Features include KPI tracking, various charts, a data table, and a location heatmap.",
+  "requestFramePermissions": []
+}
