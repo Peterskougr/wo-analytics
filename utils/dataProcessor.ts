@@ -1,5 +1,53 @@
 
+import * as XLSX from 'xlsx';
+
 import { WorkOrder } from '../types';
+
+const numericZeroFields = new Set(['quantity', 'extraCharges']);
+const numericNullableFields = new Set(['latitude', 'longitude']);
+
+const excelSerialToDate = (serial: number): Date | null => {
+    const parsed = XLSX.SSF.parse_date_code(serial);
+    if (!parsed) {
+        return null;
+    }
+
+    const seconds = Math.floor(parsed.S || 0);
+    const milliseconds = Math.round(((parsed.S || 0) - seconds) * 1000);
+
+    return new Date(Date.UTC(parsed.y, (parsed.m || 1) - 1, parsed.d || 1, parsed.H || 0, parsed.M || 0, seconds, milliseconds));
+};
+
+const coerceDate = (value: unknown): Date | null => {
+    if (value instanceof Date && !isNaN(value.getTime())) {
+        return value;
+    }
+
+    if (typeof value === 'number') {
+        return excelSerialToDate(value);
+    }
+
+    if (typeof value === 'string' && value.trim().length > 0) {
+        const parsed = new Date(value);
+        return isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    return null;
+};
+
+const coerceNumericValue = (value: unknown, shouldDefaultToZero: boolean): number | null => {
+    const numericValue = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(numericValue)) {
+        return shouldDefaultToZero ? 0 : null;
+    }
+    return numericValue;
+};
+
+export const getYearMonthKey = (date: Date): string => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+};
 
 // Helper to calculate working days (excluding Sundays)
 export const calculateWorkingDays = (startDate: Date, endDate: Date): number => {
@@ -97,22 +145,12 @@ export const normalizeData = (data: any[]): WorkOrder[] => {
             if (newKey) {
                 let value = row[key];
 
-                // FIX: Cast `newKey` to string for `includes` method, as `keyof WorkOrder` can be `string | number`.
-                if (['quantity', 'extraCharges', 'latitude', 'longitude'].includes(newKey as string)) {
-                    value = parseFloat(value) || 0;
-                // FIX: Cast `newKey` to string for `includes` method, as `keyof WorkOrder` can be `string | number`.
+                if (numericZeroFields.has(newKey as string) || numericNullableFields.has(newKey as string)) {
+                    value = coerceNumericValue(value, numericZeroFields.has(newKey as string));
                 } else if (['productDeliveryDate', 'appointmentDate', 'lastAssignedOn', 'completedOn'].includes(newKey as string)) {
-                     if (value instanceof Date) {
-                        // Value is already a Date object, use it directly
-                    } else if (typeof value === 'number') { // Excel date serial number
-                        // The `xlsx` library with `cellDates: true` should prevent this, but as a fallback:
-                        value = new Date(Date.UTC(0, 0, value - 1));
-                    } else if (typeof value === 'string' && value) {
-                       value = new Date(value);
-                    } else {
-                       value = null;
-                    }
+                    value = coerceDate(value);
                 }
+
                 (newRow as any)[newKey] = value;
             } else { // Keep original columns that are not in the mapping
                 (newRow as any)[key.replace(/\s+/g, '')] = row[key];
