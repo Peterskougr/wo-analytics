@@ -3,10 +3,10 @@ import * as XLSX from 'xlsx';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
 import { Upload, Search, ChevronDown, SlidersHorizontal, Package, CalendarDays, Wrench, Euro, CalendarCheck, FileJson, FileSpreadsheet, LayoutDashboard, List, Download, ChevronsLeft, ChevronLeft, ChevronRight, ChevronsRight, ChevronUp } from 'lucide-react';
 import { WorkOrder, AugmentedWorkOrder, FilterState, GeoJsonFeatureCollection, SortConfig } from './types';
-import { normalizeData, calculateWorkingDays, parseDateRange, isPointInPolygon } from './utils/dataProcessor';
+import { normalizeData, calculateWorkingDays, parseDateRange, isPointInPolygon, getYearMonthKey } from './utils/dataProcessor';
 import LeafletHeatmap from './components/LeafletHeatmap';
 import { CustomXAxisTick, ComplianceLabel } from './components/ChartPrimitives';
-import { Feature, Polygon } from 'geojson';
+import { Feature, Polygon, MultiPolygon } from 'geojson';
 
 // --- Reusable Components defined in the same file for simplicity ---
 
@@ -29,15 +29,15 @@ const ChartCard: React.FC<{ title: string; icon: React.ReactNode; children: Reac
 
 const DashboardPage: React.FC<{ filteredData: AugmentedWorkOrder[] }> = ({ filteredData }) => {
     // --- Dashboard Data Calculations ---
-    const quantityPerInstallerData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.installer && wo.quantity) acc[wo.installer] = (acc[wo.installer] || 0) + wo.quantity; return acc; }, {}); return Object.entries(quantities).map(([name, quantity]) => ({ name, quantity })).sort((a, b) => b.quantity - a.quantity); }, [filteredData]);
+    const quantityPerInstallerData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (!wo.installer) return acc; const quantity = Number.isFinite(wo.quantity) ? wo.quantity : 0; acc[wo.installer] = (acc[wo.installer] || 0) + quantity; return acc; }, {}); return Object.entries(quantities).map(([name, quantity]) => ({ name, quantity })).sort((a, b) => b.quantity - a.quantity); }, [filteredData]);
     const avgWorkingDaysPerInstallerData = useMemo(() => { const stats = filteredData.reduce((acc: Record<string, { totalDays: number, orderCount: number }>, wo) => { if (wo.installer && wo.productDeliveryDate && wo.completedOn) { const days = calculateWorkingDays(new Date(wo.productDeliveryDate), new Date(wo.completedOn)); if (!acc[wo.installer]) acc[wo.installer] = { totalDays: 0, orderCount: 0 }; acc[wo.installer].totalDays += days; acc[wo.installer].orderCount++; } return acc; }, {}); return Object.entries(stats).map(([name, s]) => ({ name, avgDays: s.orderCount > 0 ? s.totalDays / s.orderCount : 0 })).sort((a, b) => a.avgDays - b.avgDays); }, [filteredData]);
     const avgWorkingDaysPerSkillData = useMemo(() => { const stats = filteredData.reduce((acc: Record<string, { totalDays: number, orderCount: number }>, wo) => { if (wo.requiredSkills && wo.productDeliveryDate && wo.completedOn) { const days = calculateWorkingDays(new Date(wo.productDeliveryDate), new Date(wo.completedOn)); const skills = wo.requiredSkills.split(',').map(s => s.trim()); skills.forEach(skill => { if (!acc[skill]) acc[skill] = { totalDays: 0, orderCount: 0 }; acc[skill].totalDays += days; acc[skill].orderCount++; }); } return acc; }, {}); return Object.entries(stats).map(([name, s]) => ({ name, avgDays: s.orderCount > 0 ? s.totalDays / s.orderCount : 0 })).sort((a, b) => a.avgDays - b.avgDays); }, [filteredData]);
-    const extraChargesPerInstallerData = useMemo(() => { const charges = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.installer && wo.extraCharges) acc[wo.installer] = (acc[wo.installer] || 0) + wo.extraCharges; return acc; }, {}); return Object.entries(charges).map(([name, totalCharges]) => ({ name, totalCharges })).sort((a, b) => b.totalCharges - a.totalCharges); }, [filteredData]);
-    const quantityPerMonthData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.completedOn && wo.quantity) { const key = wo.completedOn.toISOString().slice(0, 7); acc[key] = (acc[key] || 0) + wo.quantity; } return acc; }, {}); return Object.entries(quantities).map(([key, totalQuantity]) => { const [year, month] = key.split('-'); const date = new Date(parseInt(year), parseInt(month, 10) - 1); const name = date.toLocaleString('default', { month: 'short' }); return { month: `${name} ${year}`, totalQuantity, sortKey: key }; }).sort((a, b) => a.sortKey.localeCompare(b.sortKey)); }, [filteredData]);
+    const extraChargesPerInstallerData = useMemo(() => { const charges = filteredData.reduce((acc: Record<string, number>, wo) => { if (!wo.installer) return acc; const extraCharges = Number.isFinite(wo.extraCharges) ? wo.extraCharges : 0; acc[wo.installer] = (acc[wo.installer] || 0) + extraCharges; return acc; }, {}); return Object.entries(charges).map(([name, totalCharges]) => ({ name, totalCharges })).sort((a, b) => b.totalCharges - a.totalCharges); }, [filteredData]);
+    const quantityPerMonthData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.completedOn) { const key = getYearMonthKey(wo.completedOn); const quantity = Number.isFinite(wo.quantity) ? wo.quantity : 0; acc[key] = (acc[key] || 0) + quantity; } return acc; }, {}); return Object.entries(quantities).map(([key, totalQuantity]) => { const [year, month] = key.split('-'); const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1); const name = date.toLocaleString('default', { month: 'short' }); return { month: `${name} ${year}`, totalQuantity, sortKey: key }; }).sort((a, b) => a.sortKey.localeCompare(b.sortKey)); }, [filteredData]);
     const appointmentComplianceData = useMemo(() => { const stats = filteredData.reduce((acc: Record<string, { total: number, inRange: number }>, wo) => { if (wo.installer && wo.appointmentDate && wo.appointmentDateRange) { if (!acc[wo.installer]) acc[wo.installer] = { total: 0, inRange: 0 }; acc[wo.installer].total++; const range = parseDateRange(wo.appointmentDateRange, wo.appointmentDate.getFullYear()); if (range && wo.appointmentDate >= range.startDate && wo.appointmentDate <= range.endDate) acc[wo.installer].inRange++; } return acc; }, {}); return Object.entries(stats).map(([name, s]) => ({ name, percentage: s.total > 0 ? (s.inRange / s.total) * 100 : 0, total: s.total })).sort((a, b) => b.percentage - a.percentage); }, [filteredData]);
     const appointmentCompliancePerSkillData = useMemo(() => { const stats = filteredData.reduce((acc: Record<string, { total: number, inRange: number }>, wo) => { if (wo.requiredSkills && wo.appointmentDate && wo.appointmentDateRange) { const range = parseDateRange(wo.appointmentDateRange, wo.appointmentDate.getFullYear()); const skills = wo.requiredSkills.split(',').map(s => s.trim()); skills.forEach(skill => { if (!acc[skill]) acc[skill] = { total: 0, inRange: 0 }; acc[skill].total++; if (range && wo.appointmentDate >= range.startDate && wo.appointmentDate <= range.endDate) acc[skill].inRange++; }); } return acc; }, {}); return Object.entries(stats).map(([name, s]) => ({ name, percentage: s.total > 0 ? (s.inRange / s.total) * 100 : 0, total: s.total })).sort((a, b) => b.percentage - a.percentage); }, [filteredData]);
-    const quantityPerPolygonData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.polygonId !== 'N/A') { acc[wo.polygonId] = (acc[wo.polygonId] || 0) + (wo.quantity || 0); } return acc; }, {}); return Object.entries(quantities).map(([name, totalQuantity]) => ({ name, totalQuantity })).sort((a, b) => b.totalQuantity - a.totalQuantity); }, [filteredData]);
-    const kpiData = useMemo(() => { const totalQuantity = filteredData.reduce((sum, wo) => sum + (wo.quantity || 0), 0); const ordersWithDates = filteredData.filter(wo => wo.productDeliveryDate && wo.completedOn); const totalDays = ordersWithDates.reduce((sum, wo) => sum + calculateWorkingDays(new Date(wo.productDeliveryDate!), new Date(wo.completedOn!)), 0); return { totalQuantity, averageDays: ordersWithDates.length > 0 ? totalDays / ordersWithDates.length : 0 }; }, [filteredData]);
+    const quantityPerPolygonData = useMemo(() => { const quantities = filteredData.reduce((acc: Record<string, number>, wo) => { if (wo.polygonId !== 'N/A') { const quantity = Number.isFinite(wo.quantity) ? wo.quantity : 0; acc[wo.polygonId] = (acc[wo.polygonId] || 0) + quantity; } return acc; }, {}); return Object.entries(quantities).map(([name, totalQuantity]) => ({ name, totalQuantity })).sort((a, b) => b.totalQuantity - a.totalQuantity); }, [filteredData]);
+    const kpiData = useMemo(() => { const totalQuantity = filteredData.reduce((sum, wo) => sum + (Number.isFinite(wo.quantity) ? wo.quantity : 0), 0); const ordersWithDates = filteredData.filter(wo => wo.productDeliveryDate && wo.completedOn); const totalDays = ordersWithDates.reduce((sum, wo) => sum + calculateWorkingDays(new Date(wo.productDeliveryDate!), new Date(wo.completedOn!)), 0); return { totalQuantity, averageDays: ordersWithDates.length > 0 ? totalDays / ordersWithDates.length : 0 }; }, [filteredData]);
 
     const ChartContainer: React.FC<{ data: any[]; children: React.ReactElement }> = ({ data, children }) => (
         <div className="w-full overflow-x-auto">
@@ -136,7 +136,7 @@ const WorkOrderListPage: React.FC<{ data: AugmentedWorkOrder[] }> = ({ data }) =
 
 const App: React.FC = () => {
     const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
-    const [geojsonFeatures, setGeojsonFeatures] = useState<Feature<Polygon>[]>([]);
+    const [geojsonFeatures, setGeojsonFeatures] = useState<Feature<Polygon | MultiPolygon>[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [page, setPage] = useState<'dashboard' | 'list'>('dashboard');
@@ -196,15 +196,23 @@ const App: React.FC = () => {
         }
         return workOrders.map(wo => {
             let polygonId = 'N/A';
-            if (wo.latitude && wo.longitude) {
+            if (typeof wo.latitude === 'number' && Number.isFinite(wo.latitude) && typeof wo.longitude === 'number' && Number.isFinite(wo.longitude)) {
                 const point: [number, number] = [wo.longitude, wo.latitude];
-                const foundFeature = geojsonFeatures.find(feature => 
-                    feature.geometry && 
-                    feature.geometry.type === 'Polygon' && 
-                    isPointInPolygon(point, feature.geometry.coordinates[0] as number[][])
-                );
-                if (foundFeature) {
-                    polygonId = foundFeature.properties?.name || foundFeature.properties?.id || 'Unknown Area';
+                outer: for (const feature of geojsonFeatures) {
+                    if (!feature.geometry) continue;
+                    if (feature.geometry.type === 'Polygon') {
+                        if (isPointInPolygon(point, feature.geometry.coordinates[0] as number[][])) {
+                            polygonId = feature.properties?.name || feature.properties?.id || 'Unknown Area';
+                            break outer;
+                        }
+                    } else if (feature.geometry.type === 'MultiPolygon') {
+                        for (const polygon of feature.geometry.coordinates) {
+                            if (polygon && polygon.length > 0 && isPointInPolygon(point, polygon[0] as number[][])) {
+                                polygonId = feature.properties?.name || feature.properties?.id || 'Unknown Area';
+                                break outer;
+                            }
+                        }
+                    }
                 }
             }
             return { ...wo, polygonId };

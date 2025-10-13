@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import 'leaflet-heat';
+import 'leaflet.heat';
 import { Map } from 'lucide-react';
 import { AugmentedWorkOrder } from '../types';
 
@@ -20,7 +20,7 @@ const InteractiveMapEvents: React.FC<InteractiveMapEventsProps> = ({ data }) => 
       const CLICK_RADIUS_METERS = 500; // Define a search radius
 
       const nearbyWorkOrders = data.filter(wo => {
-        if (wo.latitude && wo.longitude) {
+        if (typeof wo.latitude === 'number' && Number.isFinite(wo.latitude) && typeof wo.longitude === 'number' && Number.isFinite(wo.longitude)) {
           const woLatLng = L.latLng(wo.latitude, wo.longitude);
           return clickLatLng.distanceTo(woLatLng) < CLICK_RADIUS_METERS;
         }
@@ -70,17 +70,22 @@ const HeatmapLayer: React.FC<HeatmapLayerProps> = ({ points }) => {
   const map = useMap();
 
   useEffect(() => {
-    if (!map || points.length === 0) return;
+    if (!map) return;
 
-    // Use type assertion to access heatLayer, which is attached by the plugin.
-    const heatLayer = (L as any).heatLayer(points, {
-      radius: 25,
-      blur: 15,
-      maxZoom: 12,
-    }).addTo(map);
+    let heatLayer: L.Layer | null = null;
+
+    if (points.length > 0) {
+      heatLayer = (L as any).heatLayer(points, {
+        radius: 25,
+        blur: 15,
+        maxZoom: 12,
+      }).addTo(map);
+    }
 
     return () => {
-      map.removeLayer(heatLayer);
+      if (heatLayer) {
+        map.removeLayer(heatLayer);
+      }
     };
   }, [map, points]);
 
@@ -92,10 +97,10 @@ type LeafletHeatmapProps = {
 };
 
 const LeafletHeatmap: React.FC<LeafletHeatmapProps> = ({ data }) => {
-  const points = useMemo(() => 
+  const points = useMemo(() =>
     data
-      .filter(p => p.latitude && p.longitude)
-      .map(p => [p.latitude, p.longitude, 1] as [number, number, number]), 
+      .filter(p => typeof p.latitude === 'number' && Number.isFinite(p.latitude) && typeof p.longitude === 'number' && Number.isFinite(p.longitude))
+      .map(p => [p.latitude as number, p.longitude as number, 1] as [number, number, number]),
     [data]
   );
 

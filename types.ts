@@ -1,5 +1,5 @@
 
-import { Feature, Polygon } from 'geojson';
+import { Feature, Polygon, MultiPolygon } from 'geojson';
 
 export interface WorkOrder {
   woId: string | number;
@@ -16,8 +16,8 @@ export interface WorkOrder {
   extraCharges: number;
   productId: string;
   postalCode: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   sapOrder: string;
   product: string;
   requiredSkills: string;
@@ -46,5 +46,5 @@ export interface SortConfig {
 
 export type GeoJsonFeatureCollection = {
   type: 'FeatureCollection';
-  features: Feature<Polygon>[];
+  features: Feature<Polygon | MultiPolygon>[];
 };
