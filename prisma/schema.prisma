@@ -1,0 +1,218 @@
+// UDEFlow Prisma schema
+// Workflow / data / document-generation platform for Greek ΥΔΕ files.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  OPERATOR
+  ELECTRICIAN
+  REVIEWER
+}
+
+enum JobStatus {
+  DRAFT
+  WAITING_MEASUREMENTS
+  WAITING_REVIEW
+  CORRECTIONS_REQUIRED
+  APPROVED
+  SIGNED
+  SUBMITTED
+  COMPLETED
+  ARCHIVED
+}
+
+enum PhaseType {
+  SINGLE_PHASE
+  THREE_PHASE
+}
+
+enum ContinuityResult {
+  PASS
+  FAIL
+}
+
+enum AttachmentType {
+  BOARD_PHOTO
+  METER_PHOTO
+  INSTRUMENT_PHOTO
+  EXISTING_PLAN
+  SIGNED_DOCUMENT
+}
+
+enum DocumentType {
+  UDE_DECLARATION
+  DELIVERY_REPORT
+  INSPECTION_PROTOCOL
+  COVER_PAGE
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      Role     @default(OPERATOR)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  jobs      Job[]
+  auditLogs AuditLog[]
+}
+
+model Customer {
+  id        String   @id @default(cuid())
+  name      String
+  afm       String?
+  phone     String?
+  email     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  jobs Job[]
+}
+
+model Property {
+  id         String   @id @default(cuid())
+  address    String
+  city       String?
+  postalCode String?
+  floor      String?
+  usageType  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  jobs Job[]
+}
+
+model Supply {
+  id           String     @id @default(cuid())
+  supplyNumber String
+  phaseType    PhaseType?
+  powerKva     Float?
+  meterNumber  String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  jobs Job[]
+}
+
+model Electrician {
+  id            String   @id @default(cuid())
+  name          String
+  licenseNumber String?
+  phone         String?
+  email         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  jobs Job[]
+}
+
+model Measurement {
+  id                     String            @id @default(cuid())
+  jobId                  String            @unique
+  groundResistanceOhm    Float?
+  insulationResistanceMohm Float?
+  loopImpedanceOhm       Float?
+  rcdTripTimeMs          Float?
+  rcdTripCurrentMa       Float?
+  continuityResult       ContinuityResult?
+  measurementNotes       String?
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Attachment {
+  id        String         @id @default(cuid())
+  jobId     String
+  type      AttachmentType
+  fileName  String
+  mimeType  String
+  size      Int
+  storageKey String
+  createdAt DateTime       @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id          String       @id @default(cuid())
+  jobId       String
+  type        DocumentType
+  fileName    String
+  storageKey  String
+  generatedAt DateTime     @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model QcCheck {
+  id        String   @id @default(cuid())
+  jobId     String
+  // JSON-serialised QcResult snapshot ({ errors: [...], warnings: [...] }).
+  passed    Boolean
+  result    Json
+  context   String?  // e.g. workflow action that triggered the check
+  createdAt DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Job {
+  id        String    @id @default(cuid())
+  reference String    @unique
+  status    JobStatus @default(DRAFT)
+  notes     String?
+
+  ownerId       String?
+  customerId    String?
+  propertyId    String?
+  supplyId      String?
+  electricianId String?
+
+  owner       User?        @relation(fields: [ownerId], references: [id])
+  customer    Customer?    @relation(fields: [customerId], references: [id])
+  property    Property?    @relation(fields: [propertyId], references: [id])
+  supply      Supply?      @relation(fields: [supplyId], references: [id])
+  electrician Electrician? @relation(fields: [electricianId], references: [id])
+
+  measurement Measurement?
+  attachments Attachment[]
+  documents   Document[]
+  qcChecks    QcCheck[]
+  auditLogs   AuditLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([electricianId])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  jobId      String?
+  action     String
+  entityType String
+  entityId   String?
+  oldValue   Json?
+  newValue   Json?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+  job  Job?  @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([createdAt])
+}

@@ -22,3 +22,21 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Next.js
+.next/
+out/
+next-env.d.ts
+
+# Env
+.env
+.env.local
+
+# Local file storage
+/storage/
+
+# Prisma
+prisma/*.db
+
+# Test
+coverage/

@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: udeflow
+      POSTGRES_PASSWORD: udeflow
+      POSTGRES_DB: udeflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - udeflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U udeflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://udeflow:udeflow@db:5432/udeflow?schema=public"
+      STORAGE_DRIVER: "local"
+      STORAGE_LOCAL_DIR: "/app/storage"
+      AUTH_SECRET: "change-me-in-production"
+      NODE_ENV: "production"
+    ports:
+      - "3000:3000"
+    volumes:
+      - udeflow_storage:/app/storage
+
+volumes:
+  udeflow_pgdata:
+  udeflow_storage:
